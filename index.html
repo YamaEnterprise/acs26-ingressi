@@ -21,7 +21,7 @@ input,select{width:100%;min-height:48px;padding:10px;border:0;border-radius:10px
 #cfg{background:var(--blu);border-radius:12px;padding:10px;margin-bottom:10px}
 /* riquadro turno attivo, come sul biglietto */
 #tk{display:flex;border-radius:14px;overflow:hidden;background:#fff;color:#111;min-height:150px;margin-bottom:8px;box-shadow:0 2px 10px #0008}
-#tk .l{flex:1;padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between}
+#tk .l{flex:1;padding:10px 12px;display:flex;flex-direction:column;justify-content:center}
 #tk .l b{font-size:13px;letter-spacing:1px;color:#555}#tk .nome{font-size:22px;font-weight:bold;line-height:1.05}
 #tk .cnt{font-size:15px;line-height:1.5}#tk .cnt strong{font-size:22px}
 #tk .r{width:46%;color:#fff;padding:10px;text-align:center;display:flex;flex-direction:column;justify-content:center;background:var(--tb)}
@@ -54,13 +54,13 @@ table.s td,table.s th{font-size:13px;padding:6px 2px}
 </div>
 
 <div id="vscan">
- <div id="tk"><div class="l"><div><b>TURNO CHE SI STA SCANSIONANDO</b><div class="nome">A Carte Scoperte</div></div>
+ <div id="tk"><div class="l">
   <div class="cnt" id="cnt">In attesa dei dati…</div></div>
   <div class="r" id="blocco"><div class="dt" id="dt"></div><div class="or" id="or">–</div><div class="cd" id="cd"></div></div></div>
  <div id="nxt"><span>Prossimo turno</span><span class="chip" id="nchip">–</span><span id="ninfo"></span></div>
- <div id="esito"><div class="big">Pronto</div><div class="sub">Inquadra il QR del biglietto</div></div>
  <button class="btn bianco" id="bcam" onclick="avviaCamera()">📷 Avvia fotocamera</button>
  <div id="reader" style="margin-top:8px"></div>
+ <div id="esito" style="margin-top:8px"><div class="big">Pronto</div><div class="sub">Inquadra il QR del biglietto</div></div>
  <div class="row"><button class="btn" onclick="manuale('')">+1 ingresso</button><button class="btn" onclick="manuale('ALL')">+1 ALL AREAS</button></div>
  <button class="btn rosso" id="bchiudi" style="margin-top:8px" onclick="chiudi()">Chiudi turno</button>
  <button class="lnk" onclick="vai('sup')">Supervisione (coordinatori) →</button>
@@ -112,7 +112,7 @@ function prossimo(){var i=seq.indexOf(attivo),n=(i>=0&&i<seq.length-1)?seq[i+1]:
 function aggiornaAttivo(r){if(r.attivo===undefined)return;attivo=r.attivo;seq=r.sequenza||seq;
   var sel=$('sel');if(sel&&sel.options.length!==seq.length){sel.innerHTML='';seq.forEach(function(t){var o=document.createElement('option');o.value=t;o.textContent=t+' – '+(INFO[t]?INFO[t][0].slice(0,6)+' '+INFO[t][1]:'');sel.appendChild(o)})}
   blocco();prossimo();var s=cur();
-  $('cnt').innerHTML=s?('Stampati <strong>'+s.ingressi+' / '+s.tetto+'</strong><br>Libera vendita <strong>'+s.liberaIn+' / '+s.liberaTot+'</strong><br>ALL AREAS <strong>'+s.all+'</strong>'+'<div class="mn">MANCANO <strong>'+s.mancano+'</strong> (stampati '+s.residui+' + libera '+s.liberaMancano+')</div>'):'Evento concluso';
+  $('cnt').innerHTML=s?('Stampati <strong>'+s.ingressi+' / '+s.tetto+'</strong><br>Biglietti online <strong>'+s.liberaIn+' / '+s.liberaTot+'</strong><br>ALL AREAS <strong>'+s.all+'</strong>'+'<div class="mn">MANCANO <strong>'+s.mancano+'</strong></div>'):'Evento concluso';
   var i=seq.indexOf(attivo);$('bchiudi').style.display=attivo?'block':'none';$('bchiudi').textContent=(i>=0&&i<seq.length-1)?'Chiudi '+attivo+' → attiva '+seq[i+1]:'Chiudi '+attivo+' (ultimo turno)'}
 function applica(r){if(r.stato){stato=r.stato.filter(function(x){return x.turno!=='ALL'});aggiornaAttivo(r);if(vista==='sup')tabSup(r)}}
 function aggiorna(){var p=(vista==='sup'&&pc)?{action:'supervisione',pin_coord:pc}:{action:'stato'};
@@ -120,12 +120,12 @@ function aggiorna(){var p=(vista==='sup'&&pc)?{action:'supervisione',pin_coord:p
 function esito(r){applica(r);
   var m=r.mancano!==undefined&&r.mancano!==null?' · mancano '+r.mancano:'';
   if(r.esito==='OK'){var s=cur();mostra('ok','✔ VALIDO','Turno '+r.turno+' · stampati '+r.ingressi+' / '+r.tetto+(s?' · mancano '+s.mancano:''));vibra(120);suono(880)}
-  else if(r.esito==='OK_LIBERA'){mostra('ok','✔ VALIDO','Libera vendita · turno '+r.turno+' · entrati '+r.liberaIn+' / '+r.liberaTot+m);vibra(120);suono(880)}
+  else if(r.esito==='OK_LIBERA'){mostra('ok','✔ VALIDO','Biglietto online · turno '+r.turno+' · entrati '+r.liberaIn+' / '+r.liberaTot+m);vibra(120);suono(880)}
   else if(r.esito==='OK_ALL'){mostra('ok','✔ ALL AREAS','Turno '+r.turno+' · ALL AREAS entrati '+r.all+' (non contano nel tetto)');vibra(120);suono(880)}
-  else if(r.esito==='GIA_USATO'){mostra('stop','✖ GIÀ USATO','Biglietto di libera vendita già scansionato'+(r.quando?' alle '+ora(r.quando):''));vibra([300,100,300]);suono(220)}
+  else if(r.esito==='GIA_USATO'){mostra('stop','✖ GIÀ USATO','Biglietto online già scansionato'+(r.quando?' alle '+ora(r.quando):''));vibra([300,100,300]);suono(220)}
   else if(r.esito==='STOP'){mostra('stop','✖ STOP','Turno '+r.turno+': stampati esauriti ('+r.ingressi+' / '+r.tetto+')');vibra([300,100,300]);suono(220)}
   else if(r.esito==='FUORI_TURNO'){mostra('stop','✖ NON È IL SUO TURNO','Biglietto del turno '+r.turno+' · ora è attivo '+(r.attivo||'nessun turno'));vibra([300,100,300]);suono(220)}
-  else if(r.esito==='SCONOSCIUTO'){mostra('warn','CODICE NON RICONOSCIUTO','Non è un biglietto stampato né di libera vendita: verificare con un coordinatore');vibra(200)}
+  else if(r.esito==='SCONOSCIUTO'){mostra('warn','CODICE NON RICONOSCIUTO','Non è un biglietto stampato né online: verificare con un coordinatore');vibra(200)}
   else if(r.esito==='GIA_CAMBIATO'){mostra('warn','TURNO GIÀ CAMBIATO','Un altro telefono ha già chiuso il turno')}
   else if(r.esito==='PIN_ERRATO'||r.esito==='PIN_COORD_ERRATO'){mostra('warn','PIN ERRATO','Controllare il PIN')}
   else if(r.esito!=='OK')mostra('warn','ERRORE','Riprovare')}
