@@ -31,6 +31,11 @@ input,select{width:100%;min-height:48px;padding:10px;border:0;border-radius:10px
 #esito .big{font-size:38px;font-weight:bold;line-height:1.1}#esito .sub{font-size:18px;margin-top:6px}
 .ok{background:var(--ok)!important}.stop{background:var(--stop)!important}.warn{background:var(--warn)!important}
 #reader{width:100%;border-radius:12px;overflow:hidden;background:#000}
+#camwrap{position:relative;margin-top:8px}
+#att{position:absolute;inset:0;display:none;align-items:center;justify-content:center;border-radius:12px;background:rgba(1,10,34,.78);font-size:34px;font-weight:bold;letter-spacing:2px;z-index:5;min-height:70px}
+#flash{position:fixed;inset:0;display:none;align-items:center;justify-content:center;font-size:42vw;font-weight:bold;color:#fff;z-index:999;pointer-events:none;line-height:1}
+#flash.ok{background:rgba(30,138,60,.92)}#flash.stop{background:rgba(192,57,43,.92)}#flash.warn{background:rgba(184,134,11,.92)}
+.wait{background:#3b3f4a!important}
 h2{font-size:13px;margin:14px 2px 4px;color:#a9c4de;letter-spacing:1px;text-transform:uppercase}
 table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:7px 4px;border-bottom:1px solid #26416a;text-align:center}th{background:var(--blu);font-size:12px}
 tr.att td{background:var(--blu);font-weight:bold}tr.full td{color:#9be7a8}
@@ -53,13 +58,14 @@ table.s td,table.s th{font-size:13px;padding:6px 2px}
   <button class="btn" onclick="salva()">Salva e avvia</button>
 </div>
 
+<div id="flash"></div>
 <div id="vscan">
  <div id="tk"><div class="l">
   <div class="cnt" id="cnt">In attesa dei dati…</div></div>
   <div class="r" id="blocco"><div class="dt" id="dt"></div><div class="or" id="or">–</div><div class="cd" id="cd"></div></div></div>
  <div id="nxt"><span>Prossimo turno</span><span class="chip" id="nchip">–</span><span id="ninfo"></span></div>
  <button class="btn bianco" id="bcam" onclick="avviaCamera()">📷 Avvia fotocamera</button>
- <div id="reader" style="margin-top:8px"></div>
+ <div id="camwrap"><div id="reader"></div><div id="att">ATTENDERE…</div></div>
  <div id="esito" style="margin-top:8px"><div class="big">Pronto</div><div class="sub">Inquadra il QR del biglietto</div></div>
  <div class="row"><button class="btn" onclick="manuale('')">+1 ingresso</button><button class="btn" onclick="manuale('ALL')">+1 ALL AREAS</button></div>
  <button class="btn rosso" id="bchiudi" style="margin-top:8px" onclick="chiudi()">Chiudi turno</button>
@@ -100,7 +106,15 @@ function vai(v){vista=v;$('vscan').style.display=v==='scan'?'block':'none';$('vs
 function chiama(body){body.pin=cfg.pin;body.device=cfg.dev;return fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}).then(function(r){return r.json()})}
 function mostra(cls,big,sub){var e=$('esito');e.className=cls;e.innerHTML='<div class="big">'+big+'</div><div class="sub">'+sub+'</div>'}
 function vibra(p){try{if(navigator.vibrate)navigator.vibrate(p)}catch(e){}}
-function suono(f){try{var c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=f;g.gain.value=.15;o.connect(g);g.connect(c.destination);o.start();setTimeout(function(){o.stop();c.close()},160)}catch(e){}}
+var AC=null;
+function audioInit(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}}
+function nota(f,t0,d,tipo,vol){try{audioInit();if(!AC)return;var o=AC.createOscillator(),g=AC.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;o.connect(g);g.connect(AC.destination);var t=AC.currentTime+t0;o.start(t);o.stop(t+d)}catch(e){}}
+function suono(esitoTipo){if(esitoTipo==='ok'){nota(880,0,.16,'sine',.25)}
+  else{nota(300,0,.28,'square',.3);nota(220,.34,.28,'square',.3);nota(300,.68,.28,'square',.3)}}   // allarme: tre toni bassi
+var fl=null;
+function flash(tipo){var e=$('flash');clearTimeout(fl);e.className=tipo;e.textContent=tipo==='ok'?'✔':(tipo==='stop'?'✖':'!');e.style.display='flex';fl=setTimeout(function(){e.style.display='none'},tipo==='ok'?650:1100)}
+function feedback(tipo){flash(tipo);suono(tipo);vibra(tipo==='ok'?120:[300,100,300])}
+function attendere(on){$('att').style.display=on?'flex':'none';if(on)mostra('wait','ATTENDERE…','Verifica in corso')}
 function net(t,err){var n=$('net');n.textContent=t;n.style.color=err?'#ff9e94':'#a5d6a7'}
 function ora(s){try{var d=new Date(s);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)}catch(e){return ''}}
 function cur(){return stato.filter(function(x){return x.turno===attivo})[0]}
@@ -119,18 +133,18 @@ function aggiorna(){var p=(vista==='sup'&&pc)?{action:'supervisione',pin_coord:p
   chiama(p).then(function(r){if(r.esito==='PIN_ERRATO'){net('PIN errato',1);return}if(r.esito==='PIN_COORD_ERRATO'){pc='';$('supdati').style.display='none';$('supin').style.display='block';return}applica(r);net('online',0)}).catch(function(){net('OFFLINE',1)})}
 function esito(r){applica(r);
   var m=r.mancano!==undefined&&r.mancano!==null?' · mancano '+r.mancano:'';
-  if(r.esito==='OK'){var s=cur();mostra('ok','✔ VALIDO','Turno '+r.turno+' · stampati '+r.ingressi+' / '+r.tetto+(s?' · mancano '+s.mancano:''));vibra(120);suono(880)}
-  else if(r.esito==='OK_LIBERA'){mostra('ok','✔ VALIDO','Biglietto online · turno '+r.turno+' · entrati '+r.liberaIn+' / '+r.liberaTot+m);vibra(120);suono(880)}
-  else if(r.esito==='OK_ALL'){mostra('ok','✔ ALL AREAS','Turno '+r.turno+' · ALL AREAS entrati '+r.all+' (non contano nel tetto)');vibra(120);suono(880)}
-  else if(r.esito==='GIA_USATO'){mostra('stop','✖ GIÀ USATO','Biglietto online già scansionato'+(r.quando?' alle '+ora(r.quando):''));vibra([300,100,300]);suono(220)}
-  else if(r.esito==='STOP'){mostra('stop','✖ STOP','Turno '+r.turno+': stampati esauriti ('+r.ingressi+' / '+r.tetto+')');vibra([300,100,300]);suono(220)}
-  else if(r.esito==='FUORI_TURNO'){mostra('stop','✖ NON È IL SUO TURNO','Biglietto del turno '+r.turno+' · ora è attivo '+(r.attivo||'nessun turno'));vibra([300,100,300]);suono(220)}
-  else if(r.esito==='SCONOSCIUTO'){mostra('warn','CODICE NON RICONOSCIUTO','Non è un biglietto stampato né online: verificare con un coordinatore');vibra(200)}
-  else if(r.esito==='GIA_CAMBIATO'){mostra('warn','TURNO GIÀ CAMBIATO','Un altro telefono ha già chiuso il turno')}
-  else if(r.esito==='PIN_ERRATO'||r.esito==='PIN_COORD_ERRATO'){mostra('warn','PIN ERRATO','Controllare il PIN')}
-  else if(r.esito!=='OK')mostra('warn','ERRORE','Riprovare')}
-function invia(body,dopo){if(busy)return;busy=true;chiama(body).then(function(r){esito(r);if(dopo)dopo(r);net('online',0)}).catch(function(){mostra('warn','NESSUNA CONNESSIONE','NON registrato: riprovare');net('OFFLINE',1)}).then(function(){busy=false})}
-function manuale(tipo){var t=tipo==='ALL'?'ALL':attivo;if(!attivo){mostra('warn','NESSUN TURNO ATTIVO','');return}
+  if(r.esito==='OK'){var s=cur();mostra('ok','✔ VALIDO','Turno '+r.turno+' · stampati '+r.ingressi+' / '+r.tetto+(s?' · mancano '+s.mancano:''));feedback('ok')}
+  else if(r.esito==='OK_LIBERA'){mostra('ok','✔ VALIDO','Biglietto online · turno '+r.turno+' · entrati '+r.liberaIn+' / '+r.liberaTot+m);feedback('ok')}
+  else if(r.esito==='OK_ALL'){mostra('ok','✔ ALL AREAS','Turno '+r.turno+' · ALL AREAS entrati '+r.all+' (non contano nel tetto)');feedback('ok')}
+  else if(r.esito==='GIA_USATO'){mostra('stop','✖ GIÀ USATO','Biglietto online già scansionato'+(r.quando?' alle '+ora(r.quando):''));feedback('stop')}
+  else if(r.esito==='STOP'){mostra('stop','✖ STOP','Turno '+r.turno+': stampati esauriti ('+r.ingressi+' / '+r.tetto+')');feedback('stop')}
+  else if(r.esito==='FUORI_TURNO'){mostra('stop','✖ NON È IL SUO TURNO','Biglietto del turno '+r.turno+' · ora è attivo '+(r.attivo||'nessun turno'));feedback('stop')}
+  else if(r.esito==='SCONOSCIUTO'){mostra('stop','✖ CODICE NON RICONOSCIUTO','Non è un biglietto stampato né online: verificare con un coordinatore');feedback('stop')}
+  else if(r.esito==='GIA_CAMBIATO'){mostra('warn','TURNO GIÀ CAMBIATO','Un altro telefono ha già chiuso il turno');feedback('warn')}
+  else if(r.esito==='PIN_ERRATO'||r.esito==='PIN_COORD_ERRATO'){mostra('warn','PIN ERRATO','Controllare il PIN');feedback('warn')}
+  else if(r.esito!=='OK'){mostra('warn','ERRORE','Riprovare');feedback('warn')}}
+function invia(body,dopo){if(busy)return;busy=true;attendere(true);chiama(body).then(function(r){attendere(false);esito(r);if(dopo)dopo(r);net('online',0)}).catch(function(){attendere(false);mostra('warn','NESSUNA CONNESSIONE','NON registrato: riprovare');feedback('warn');net('OFFLINE',1)}).then(function(){busy=false})}
+function manuale(tipo){audioInit();var t=tipo==='ALL'?'ALL':attivo;if(!attivo){mostra('warn','NESSUN TURNO ATTIVO','');return}
   if(confirm(tipo==='ALL'?'Registrare 1 ingresso ALL AREAS nel turno '+attivo+'?':'Registrare 1 ingresso manuale (stampati) nel turno '+attivo+'?'))invia({action:'scan',turno:t})}
 function chiudi(){var s=cur(),i=seq.indexOf(attivo),nx=(i>=0&&i<seq.length-1)?seq[i+1]:'(fine evento)';
   var m='Chiudere il turno '+attivo+' e attivare '+nx+'?'+(s&&s.mancano>0?'\nATTENZIONE: mancano ancora '+s.mancano+' ingressi (stampati '+s.residui+', libera vendita '+s.liberaMancano+').':'');
@@ -159,10 +173,11 @@ function scarica(){$('repmsg').textContent='Preparazione del report…';
 function imposta(){var t=$('sel').value;if(confirm('Impostare il turno attivo a '+t+'?'))invia({action:'imposta',turno:t,pin_coord:pc},function(r){if(r.esito==='OK')mostra('ok','TURNO ATTIVO: '+t,'')})}
 function correggi(tipo){if(attivo&&confirm('Togliere 1 ingresso '+(tipo==='ALL'?'ALL AREAS ':'')+'al turno '+attivo+'?'))invia({action:'correzione',tipo:tipo,pin_coord:pc},function(r){if(r.esito==='OK')mostra('warn','CORREZIONE −1',(tipo==='ALL'?'ALL AREAS · ':'')+'turno '+attivo)})}
 function liberaAnnulla(){var c=$('lcod').value.trim();if(c&&confirm('Annullare l\'ingresso del biglietto '+c+'?'))invia({action:'libera_annulla',code:c,pin_coord:pc},function(r){mostra(r.esito==='OK'?'warn':'stop',r.esito==='OK'?'INGRESSO ANNULLATO':'CODICE NON TROVATO',c)})}
-function avviaCamera(){if(scanner)return;scanner=new Html5Qrcode('reader');
+function avviaCamera(){audioInit();if(scanner)return;scanner=new Html5Qrcode('reader');
   scanner.start({facingMode:'environment'},{fps:10,aspectRatio:1,qrbox:function(w,h){var m=Math.floor(Math.min(w,h)*0.7);return{width:m,height:m}}},function(txt){var n=Date.now();if(txt===last&&n-lastT<3000)return;last=txt;lastT=n;invia({action:'scan',code:txt})},function(){})
   .then(function(){$('bcam').style.display='none';try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(function(){})}catch(e){}})
   .catch(function(){scanner=null;mostra('warn','FOTOCAMERA NON DISPONIBILE','Consentire l\'accesso alla fotocamera oppure usare i pulsanti +1')})}
-document.addEventListener('visibilitychange',function(){if(!document.hidden&&scanner){try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(function(){})}catch(e){}}});
+document.addEventListener('touchstart',audioInit,{passive:true});
+document.addEventListener('visibilitychange',function(){audioInit();if(!document.hidden&&scanner){try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(function(){})}catch(e){}}});
 init();
 </script></body></html>
