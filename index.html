@@ -33,6 +33,7 @@ input,select{width:100%;min-height:48px;padding:10px;border:0;border-radius:10px
 #reader{width:100%;border-radius:12px;overflow:hidden;background:#000}
 #camwrap{position:relative;margin-top:8px}
 #att{position:absolute;inset:0;display:none;align-items:center;justify-content:center;border-radius:12px;background:rgba(1,10,34,.78);font-size:34px;font-weight:bold;letter-spacing:2px;z-index:5;min-height:70px}
+#riprova{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));min-height:76px;z-index:900;display:none;border:0;border-radius:16px;background:#fff;color:#b00020;font-size:26px;font-weight:bold;box-shadow:0 4px 18px #000c}
 #flash{position:fixed;inset:0;display:none;align-items:center;justify-content:center;font-size:42vw;font-weight:bold;color:#fff;z-index:999;pointer-events:none;line-height:1}
 #flash.ok{background:rgba(30,138,60,.92)}#flash.stop{background:rgba(192,57,43,.92)}#flash.warn{background:rgba(184,134,11,.92)}
 .wait{background:#3b3f4a!important}
@@ -59,6 +60,7 @@ table.s td,table.s th{font-size:13px;padding:6px 2px}
 </div>
 
 <div id="flash"></div>
+<button id="riprova" onclick="riprova()">↻ RIPROVA ULTIMA SCANSIONE</button>
 <div id="vscan">
  <div id="tk"><div class="l">
   <div class="cnt" id="cnt">In attesa dei dati…</div></div>
@@ -103,7 +105,8 @@ function init(){cfg.url=ls('acs_url');cfg.pin=ls('acs_pin');cfg.dev=ls('acs_dev'
 function salva(){cfg.url=$('url').value.trim();cfg.pin=$('pin').value;cfg.dev=$('dev').value.trim();ls('acs_url',cfg.url);ls('acs_pin',cfg.pin);ls('acs_dev',cfg.dev);$('cfg').style.display='none';avvia()}
 function avvia(){$('cfg').style.display='none';aggiorna();if(timer)clearInterval(timer);timer=setInterval(aggiorna,5000)}
 function vai(v){vista=v;$('vscan').style.display=v==='scan'?'block':'none';$('vsup').style.display=v==='sup'?'block':'none';window.scrollTo(0,0);if(v==='sup'&&pc)aggiorna()}
-function chiama(body){body.pin=cfg.pin;body.device=cfg.dev;return fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}).then(function(r){return r.json()})}
+function chiama(body,ms){body.pin=cfg.pin;body.device=cfg.dev;var ac=window.AbortController?new AbortController():null,t=ac?setTimeout(function(){ac.abort()},ms||7000):null;
+  return fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ac?ac.signal:undefined}).then(function(r){return r.json()}).then(function(r){clearTimeout(t);return r},function(e){clearTimeout(t);throw e})}
 function mostra(cls,big,sub){var e=$('esito');e.className=cls;e.innerHTML='<div class="big">'+big+'</div><div class="sub">'+sub+'</div>'}
 function vibra(p){try{if(navigator.vibrate)navigator.vibrate(p)}catch(e){}}
 var AC=null;
@@ -129,8 +132,8 @@ function aggiornaAttivo(r){if(r.attivo===undefined)return;attivo=r.attivo;seq=r.
   $('cnt').innerHTML=s?('Stampati <strong>'+s.ingressi+' / '+s.tetto+'</strong><br>Biglietti online <strong>'+s.liberaIn+' / '+s.liberaTot+'</strong><br>ALL AREAS <strong>'+s.all+'</strong>'+'<div class="mn">MANCANO <strong>'+s.mancano+'</strong></div>'):'Evento concluso';
   var i=seq.indexOf(attivo);$('bchiudi').style.display=attivo?'block':'none';$('bchiudi').textContent=(i>=0&&i<seq.length-1)?'Chiudi '+attivo+' → attiva '+seq[i+1]:'Chiudi '+attivo+' (ultimo turno)'}
 function applica(r){if(r.stato){stato=r.stato.filter(function(x){return x.turno!=='ALL'});aggiornaAttivo(r);if(vista==='sup')tabSup(r)}}
-function aggiorna(){var p=(vista==='sup'&&pc)?{action:'supervisione',pin_coord:pc}:{action:'stato'};
-  chiama(p).then(function(r){if(r.esito==='PIN_ERRATO'){net('PIN errato',1);return}if(r.esito==='PIN_COORD_ERRATO'){pc='';$('supdati').style.display='none';$('supin').style.display='block';return}applica(r);net('online',0)}).catch(function(){net('OFFLINE',1)})}
+function aggiorna(){if(busy)return;var g0=gen,p=(vista==='sup'&&pc)?{action:'supervisione',pin_coord:pc}:{action:'stato'};
+  chiama(p,6000).then(function(r){if(g0!==gen)return;if(r.esito==='PIN_ERRATO'){net('PIN errato',1);return}if(r.esito==='PIN_COORD_ERRATO'){pc='';$('supdati').style.display='none';$('supin').style.display='block';return}applica(r);net('online',0)}).catch(function(){net('OFFLINE',1)})}
 function esito(r){applica(r);
   var m=r.mancano!==undefined&&r.mancano!==null?' · mancano '+r.mancano:'';
   if(r.esito==='OK'){var s=cur();mostra('ok','✔ VALIDO','Turno '+r.turno+' · stampati '+r.ingressi+' / '+r.tetto+(s?' · mancano '+s.mancano:''));feedback('ok')}
@@ -143,7 +146,20 @@ function esito(r){applica(r);
   else if(r.esito==='GIA_CAMBIATO'){mostra('warn','TURNO GIÀ CAMBIATO','Un altro telefono ha già chiuso il turno');feedback('warn')}
   else if(r.esito==='PIN_ERRATO'||r.esito==='PIN_COORD_ERRATO'){mostra('warn','PIN ERRATO','Controllare il PIN');feedback('warn')}
   else if(r.esito!=='OK'){mostra('warn','ERRORE','Riprovare');feedback('warn')}}
-function invia(body,dopo){if(busy)return;busy=true;attendere(true);chiama(body).then(function(r){attendere(false);esito(r);if(dopo)dopo(r);net('online',0)}).catch(function(){attendere(false);mostra('warn','NESSUNA CONNESSIONE','NON registrato: riprovare');feedback('warn');net('OFFLINE',1)}).then(function(){busy=false})}
+var gen=0,fallita=null,tFall=null;
+function nuovoSid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+function mostraRiprova(on){$('riprova').style.display=on?'block':'none';clearTimeout(tFall);if(on)tFall=setTimeout(function(){mostraRiprova(false);fallita=null},180000)}
+function riprova(){if(!fallita||busy)return;var b=fallita.body,d=fallita.dopo;mostraRiprova(false);invia(b,d)}
+function invia(body,dopo){if(busy)return;
+  if((body.action==='scan'||body.action==='correzione')&&!body.sid)body.sid=nuovoSid();   /* sid: se la risposta va persa, RIPROVA reinvia lo stesso sid e il server non conta due volte */
+  busy=true;attendere(true);
+  var tenta=function(n){return chiama(body).catch(function(e){if(n<1){net('connessione instabile…',1);mostra('wait','ATTENDERE…','Connessione instabile: nuovo tentativo');return tenta(n+1)}throw e})};
+  tenta(0).then(function(r){attendere(false);gen++;if(fallita&&fallita.body.sid===body.sid){fallita=null;mostraRiprova(false)}esito(r);if(dopo)dopo(r);net('online',0)})
+  .catch(function(){attendere(false);
+    if(body.sid){fallita={body:body,dopo:dopo};mostraRiprova(true);mostra('warn','RISPOSTA NON RICEVUTA','NON far entrare ancora: premere RIPROVA')}
+    else mostra('warn','NESSUNA CONNESSIONE','NON registrato: riprovare');
+    feedback('warn');net('OFFLINE',1)})
+  .then(function(){busy=false})}
 function manuale(tipo){audioInit();var t=tipo==='ALL'?'ALL':attivo;if(!attivo){mostra('warn','NESSUN TURNO ATTIVO','');return}
   if(confirm(tipo==='ALL'?'Registrare 1 ingresso ALL AREAS nel turno '+attivo+'?':'Registrare 1 ingresso manuale (stampati) nel turno '+attivo+'?'))invia({action:'scan',turno:t})}
 function chiudi(){var s=cur(),i=seq.indexOf(attivo),nx=(i>=0&&i<seq.length-1)?seq[i+1]:'(fine evento)';
